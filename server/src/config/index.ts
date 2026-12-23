@@ -2,10 +2,37 @@ import "dotenv/config";
 import path from "path";
 import fs from "fs";
 
+function resolveBlenderPath(): string {
+  const envPath = process.env.BLENDER_PATH;
+  if (envPath && fs.existsSync(envPath)) {
+    return envPath;
+  }
+
+  // Windows auto-detection
+  const programFiles = process.env["ProgramFiles"] || "C:\\Program Files";
+  const blenderBase = path.join(programFiles, "Blender Foundation");
+  if (fs.existsSync(blenderBase)) {
+    try {
+      const entries = fs.readdirSync(blenderBase).sort().reverse();
+      for (const entry of entries) {
+        const candidate = path.join(blenderBase, entry, "blender.exe");
+        if (fs.existsSync(candidate)) {
+          console.log(`[Config] Auto-detected Blender executable at: ${candidate}`);
+          return candidate;
+        }
+      }
+    } catch {
+      // Fallthrough
+    }
+  }
+
+  return envPath || "blender";
+}
+
 export const config = {
   port: parseInt(process.env.PORT || "8000", 10),
   outputDir: path.resolve(process.env.OUTPUT_DIR || path.join(__dirname, "..", "..", "output")),
-  blenderPath: process.env.BLENDER_PATH || "blender",
+  blenderPath: resolveBlenderPath(),
   maxConcurrentJobs: parseInt(process.env.MAX_CONCURRENT_JOBS || "1", 10),
   imageWidth: parseInt(process.env.IMAGE_WIDTH || "800", 10),
   imageHeight: parseInt(process.env.IMAGE_HEIGHT || "600", 10),
