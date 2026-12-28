@@ -7,6 +7,7 @@ export interface UploadResponse {
   success: boolean;
   filename: string;
   size: number;
+  modelId: string;
 }
 
 export interface StartWorkflowResponse {
@@ -29,6 +30,7 @@ export interface ImageInfo {
   id: string;
   filename: string;
   url: string;
+  maskUrl?: string;
   timestamp: string;
 }
 

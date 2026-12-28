@@ -36,8 +36,8 @@ export const config = {
   maxConcurrentJobs: parseInt(process.env.MAX_CONCURRENT_JOBS || "1", 10),
   imageWidth: parseInt(process.env.IMAGE_WIDTH || "800", 10),
   imageHeight: parseInt(process.env.IMAGE_HEIGHT || "600", 10),
-  renderDevice: process.env.RENDER_DEVICE || "CPU",
-  cyclesSamples: parseInt(process.env.CYCLES_SAMPLES || "32", 10),
+  renderDevice: process.env.RENDER_DEVICE || "GPU",
+  cyclesSamples: parseInt(process.env.CYCLES_SAMPLES || "8", 10),
   defaultNumViews: 100,
 } as const;
 

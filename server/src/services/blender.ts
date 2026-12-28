@@ -52,7 +52,14 @@ export function getCurrentJobId(): string | null {
   return activeJob?.jobId ?? null;
 }
 
-export async function startWorkflow(modelPath: string, modelFilename: string, numViews: number = config.defaultNumViews): Promise<string> {
+export async function startWorkflow(
+  modelPath: string,
+  modelFilename: string,
+  modelId: string,
+  numViews: number = config.defaultNumViews,
+  cameraZoom: number = 1,
+  includeAuxiliaryPasses: boolean = false
+): Promise<string> {
   if (activeJob) {
     throw new Error("A workflow is already running");
   }
@@ -72,6 +79,7 @@ export async function startWorkflow(modelPath: string, modelFilename: string, nu
   // Save job record to database
   const job: JobRecord = {
     id: jobId,
+    modelId,
     modelPath,
     modelFilename,
     outputDir,
@@ -98,7 +106,11 @@ export async function startWorkflow(modelPath: string, modelFilename: string, nu
     "--height", String(config.imageHeight),
     "--device", config.renderDevice,
     "--samples", String(config.cyclesSamples),
+    "--zoom", String(cameraZoom),
   ];
+  if (includeAuxiliaryPasses) {
+    args.push("--auxiliary-passes");
+  }
 
   log(`Starting Blender render: ${config.blenderPath} ${args.join(" ")}`);
   setStatus(true, jobId);
@@ -133,6 +145,7 @@ export async function startWorkflow(modelPath: string, modelFilename: string, nu
             filename: `img_${jobId}_${msg.count}.png`,
             path: path.join(outputDir, "images", `img_${jobId}_${msg.count}.png`),
             jobId,
+            modelId,
             viewNumber: msg.count,
             timestamp: new Date().toISOString(),
           });

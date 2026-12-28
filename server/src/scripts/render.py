@@ -1,9 +1,8 @@
 #!/usr/bin/env python
 """SynGen Polygon Blender Render Script
 
-Runs inside Blender (background mode) to generate synthetic image datasets
-with domain randomization, multi-pass rendering (RGB, segmentation, depth),
-ground truth extraction (bounding boxes), and annotation export (COCO, YOLO, VOC).
+Runs inside Blender (background mode) to generate synthetic views by changing
+camera angles while keeping the imported model and lighting fixed.
 
 Compatible with Blender 5.x (uses compositing_node_group / write_still approach).
 
@@ -50,7 +49,9 @@ def parse_args():
     parser.add_argument("--width", type=int, default=800, help="Image width")
     parser.add_argument("--height", type=int, default=600, help="Image height")
     parser.add_argument("--device", type=str, default="CPU", help="Render device: CPU or GPU")
-    parser.add_argument("--samples", type=int, default=32, help="Render samples")
+    parser.add_argument("--samples", type=int, default=8, help="Render samples")
+    parser.add_argument("--zoom", type=float, default=1.0, help="Camera zoom multiplier")
+    parser.add_argument("--auxiliary-passes", action="store_true", help="Render masks and depth maps")
     return parser.parse_args(argv)
 
 
@@ -103,43 +104,81 @@ def import_model(model_path):
     return mesh_objects
 
 
-def setup_scene(args, mesh_objects):
+def get_model_bounds(mesh_objects):
+    """Measure imported mesh bounds once without changing their transforms."""
+    bbox_min = Vector((float("inf"), float("inf"), float("inf")))
+    bbox_max = Vector((float("-inf"), float("-inf"), float("-inf")))
+
+    for obj in mesh_objects:
+        for corner in obj.bound_box:
+            point = obj.matrix_world @ Vector(corner)
+            bbox_min.x = min(bbox_min.x, point.x)
+            bbox_min.y = min(bbox_min.y, point.y)
+            bbox_min.z = min(bbox_min.z, point.z)
+            bbox_max.x = max(bbox_max.x, point.x)
+            bbox_max.y = max(bbox_max.y, point.y)
+            bbox_max.z = max(bbox_max.z, point.z)
+
+    diagonal = (bbox_max - bbox_min).length
+    if not math.isfinite(diagonal) or diagonal <= 0:
+        raise ValueError("The imported model has invalid or empty bounds")
+
+    return (bbox_min + bbox_max) * 0.5, bbox_min, bbox_max, diagonal
+
+
+def setup_white_background_compositor(scene):
+    """Composite transparent renders onto white without per-pixel Python work."""
+    node_group = bpy.data.node_groups.new("WhiteBackground", "CompositorNodeTree")
+    node_group.interface.new_socket(
+        name="Image",
+        in_out="OUTPUT",
+        socket_type="NodeSocketColor",
+    )
+    scene.compositing_node_group = node_group
+
+    nodes = node_group.nodes
+    nodes.clear()
+    render_layers = nodes.new("CompositorNodeRLayers")
+    white = nodes.new("CompositorNodeRGB")
+    # Compensate for AgX highlight rolloff so the saved background remains white.
+    white.outputs["Color"].default_value = (8, 8, 8, 1)
+    alpha_over = nodes.new("CompositorNodeAlphaOver")
+    alpha_over.inputs["Factor"].default_value = 1.0
+    output = nodes.new("NodeGroupOutput")
+    output.is_active_output = True
+
+    node_group.links.new(white.outputs["Color"], alpha_over.inputs["Background"])
+    node_group.links.new(render_layers.outputs["Image"], alpha_over.inputs["Foreground"])
+    node_group.links.new(alpha_over.outputs["Image"], output.inputs["Image"])
+
+
+def setup_scene(args, mesh_objects, model_bounds):
     """Configure render settings, camera, and lighting."""
     scene = bpy.context.scene
 
     # Render engine
     scene.render.engine = "CYCLES"
-    if args.device.upper() == "GPU":
-        try:
-            prefs = bpy.context.preferences
-            cprefs = prefs.addons["cycles"].preferences
-            for dt in ("OPTIX", "CUDA", "HIP", "ONEAPI", "NONE"):
-                try:
-                    cprefs.compute_device_type = dt
-                    if dt != "NONE":
-                        break
-                except Exception:
-                    continue
-            scene.cycles.device = "GPU"
-            log(f"GPU rendering enabled (device type: {cprefs.compute_device_type})")
-        except Exception as e:
-            log(f"GPU rendering not available ({e}), falling back to CPU")
-            scene.cycles.device = "CPU"
-    else:
-        try:
-            scene.cycles.device = args.device
-        except Exception:
-            log(f"Could not set device to {args.device}, falling back to CPU")
-            scene.cycles.device = "CPU"
+    selected_backend = configure_render_device(scene, args.device)
     scene.cycles.samples = args.samples
     scene.cycles.use_denoising = True
+    if selected_backend == "OPTIX":
+        scene.cycles.denoiser = "OPTIX"
+        scene.cycles.denoising_use_gpu = True
+    else:
+        scene.cycles.denoiser = "OPENIMAGEDENOISE"
+        scene.cycles.denoising_use_gpu = False
+    if scene.cycles.device == "GPU":
+        scene.render.threads_mode = "FIXED"
+        scene.render.threads = 4
 
     # Resolution
     scene.render.resolution_x = args.width
     scene.render.resolution_y = args.height
     scene.render.use_overwrite = True
     scene.render.use_file_extension = True
-    scene.render.film_transparent = False
+    scene.render.film_transparent = True
+    scene.render.use_compositing = True
+    setup_white_background_compositor(scene)
 
     # Assign unique object indices for segmentation
     for i, obj in enumerate(mesh_objects):
@@ -152,97 +191,59 @@ def setup_scene(args, mesh_objects):
     scene.camera = cam_obj
     cam_data.lens = 50  # 50mm default
 
-    # Key light (sun) — balanced for visible but not harsh shadows
+    # Keep one neutral key light fixed for every camera view.
     key_light_data = bpy.data.lights.new("KeyLight", type="SUN")
+    key_light_data.energy = 2.0
+    key_light_data.angle = math.radians(4)
     key_light_obj = bpy.data.objects.new("KeyLight", key_light_data)
     scene.collection.objects.link(key_light_obj)
-    key_light_obj.rotation_euler = (math.radians(45), math.radians(-30), 0)
+    key_light_obj.rotation_euler = (math.radians(20), math.radians(-15), 0)
 
-    # White background world — very low ambient to keep shadows visible but not washed out
-    scene.view_settings.view_transform = "Standard"
+    # AgX preserves highlight detail while the reduced fixed light avoids washout.
+    scene.view_settings.view_transform = "AgX"
+    scene.view_settings.look = "AgX - Medium High Contrast"
     scene.display_settings.display_device = "sRGB"
-    scene.render.film_transparent = True  # Composite on white in post
     world = bpy.data.worlds.new("World")
     scene.world = world
     if world.node_tree:
         bg = world.node_tree.nodes.get("Background")
         if bg:
             bg.inputs["Color"].default_value = (1, 1, 1, 1)  # White
-            bg.inputs["Strength"].default_value = 0.05  # Minimal ambient
+            bg.inputs["Strength"].default_value = 0.12
 
-    # Large white ground plane (appears to extend to infinity)
-    bpy.ops.mesh.primitive_plane_add(size=500, location=(0, 0, 0))
+    model_center, bbox_min, _, bbox_diagonal = model_bounds
+    ground_gap = max(bbox_diagonal * 0.000001, 0.0000001)
+    bpy.ops.mesh.primitive_plane_add(
+        size=max(bbox_diagonal * 20, 1),
+        location=(model_center.x, model_center.y, bbox_min.z - ground_gap),
+    )
     ground = bpy.context.active_object
     ground.name = "Ground"
+    ground.is_shadow_catcher = True
     ground_mat = bpy.data.materials.new("GroundMaterial")
     if ground_mat.node_tree:
         bsdf = ground_mat.node_tree.nodes.get("Principled BSDF")
         if bsdf:
-            bsdf.inputs["Base Color"].default_value = (1, 1, 1, 1.0)  # White
+            bsdf.inputs["Base Color"].default_value = (1, 1, 1, 1)
             bsdf.inputs["Roughness"].default_value = 0.95
     ground.data.materials.append(ground_mat)
 
-    return scene, cam_obj, key_light_data
+    return scene, cam_obj, ground
 
 
 # ─── Domain Randomization ────────────────────────────────────────────
 
-def apply_dr_params(mesh_objects, params, cam_obj, key_light_data):
-    """Apply domain randomization parameters to the scene."""
-    # Object pose — prevent clipping through ground plane (Y=0)
-    for obj in mesh_objects:
-        desired = Vector(params["position"])
-        obj.location = desired
-        obj.rotation_euler = Vector(params["rotation"])
-        obj.scale = (params["scale"], params["scale"], params["scale"])
-        # Lower the object so its bottom sits at Y=0 (ground plane)
-        bbox = obj.bound_box
-        min_y = min(obj.matrix_world @ Vector(corner) for corner in bbox).y
-        obj.location.y = desired.y - min_y  # Raise by the lowest point
+def apply_camera_view(params, cam_obj, model_center, bbox_diagonal, zoom):
+    """Change only the camera position and orientation for each view."""
+    direction = Vector(params["cameraDirection"])
+    if direction.length == 0:
+        raise ValueError("Camera direction cannot be zero")
 
-    # Material color — disabled per user request (keep original material colors)
-
-    # Light intensity and color temperature
-    key_light_data.energy = params["lightIntensity"] * 20  # Balanced for visible shadows
-    key_light_data.color = (1.0, 1.0, 1.0)  # Neutral white — no color randomization
-
-    # Camera position — ensure entire object fits in frame
-    cam_pos = Vector(params["cameraPosition"])
-    center = sum(
-        (obj.location for obj in mesh_objects), Vector((0, 0, 0))
-    ) / len(mesh_objects)
-
-    # Calculate bounding box diagonal to determine minimum camera distance
-    bbox_min = Vector((float("inf"), float("inf"), float("inf")))
-    bbox_max = Vector((float("-inf"), float("-inf"), float("-inf")))
-    for obj in mesh_objects:
-        matrix = obj.matrix_world
-        for corner in obj.bound_box:
-            wc = matrix @ Vector(corner)
-            bbox_min.x = min(bbox_min.x, wc.x)
-            bbox_min.y = min(bbox_min.y, wc.y)
-            bbox_min.z = min(bbox_min.z, wc.z)
-            bbox_max.x = max(bbox_max.x, wc.x)
-            bbox_max.y = max(bbox_max.y, wc.y)
-            bbox_max.z = max(bbox_max.z, wc.z)
-    bbox_diagonal = (bbox_max - bbox_min).length
-    min_distance = bbox_diagonal * 2.5  # Ensure full object visible
-
-    # Adjust camera distance while preserving direction
-    direction = cam_pos - center
-    if direction.length > 0:
-        direction.normalize()
-        distance = max((params["cameraPosition"][0]**2 + params["cameraPosition"][1]**2 + params["cameraPosition"][2]**2)**0.5, min_distance)
-        cam_obj.location = center + direction * (distance + bbox_diagonal * 0.5)
-    else:
-        cam_obj.location = center + Vector((0, min_distance, 0))
-
-    # Point camera at object center
-    direction = center - cam_obj.location
-    if direction.length > 0:
-        direction.normalize()
-        rot_quat = direction.to_track_quat("-Z", "Y")
-        cam_obj.rotation_euler = rot_quat.to_euler()
+    direction.normalize()
+    distance = bbox_diagonal * 3.0 / zoom
+    cam_obj.location = model_center + direction * distance
+    target_direction = model_center - cam_obj.location
+    cam_obj.rotation_euler = target_direction.to_track_quat("-Z", "Y").to_euler()
 
 
 def set_flat_materials(mesh_objects):
@@ -287,48 +288,58 @@ def restore_materials(mesh_objects, original):
 
 # ─── Rendering ──────────────────────────────────────────────────────
 
-def composite_on_white(filepath):
-    """Composite a transparent PNG onto a white background."""
-    try:
-        img = bpy.data.images.load(filepath)
-        w = img.size[0]
-        h = img.size[1]
-        pixels = list(img.pixels)
-        new_pixels = []
-        for i in range(0, len(pixels), 4):
-            r, g, b, a = pixels[i:i+4]
-            new_pixels.append(r * a + (1 - a))
-            new_pixels.append(g * a + (1 - a))
-            new_pixels.append(b * a + (1 - a))
-            new_pixels.append(1.0)
-        result = bpy.data.images.new("Composited", width=w, height=h, alpha=False, float_buffer=False)
-        result.pixels = new_pixels
-        scene = bpy.context.scene
-        scene.render.image_settings.file_format = "PNG"
-        scene.render.image_settings.color_mode = "RGB"
-        scene.render.image_settings.color_depth = "8"
-        scene.render.use_overwrite = True
-        result.save_render(filepath=filepath)
-        bpy.data.images.remove(img)
-        bpy.data.images.remove(result)
-        log(f"Composited on white: {filepath}")
-    except Exception as e:
-        log(f"Post-processing failed: {e}")
+def configure_render_device(scene, requested_device):
+    """Select an available Cycles GPU backend, falling back explicitly to CPU."""
+    requested = requested_device.upper()
+    if requested == "CPU":
+        scene.cycles.device = "CPU"
+        log("CPU rendering selected by configuration")
+        return "CPU"
+
+    device_types = ("OPTIX", "CUDA", "HIP", "ONEAPI") if requested == "GPU" else (requested,)
+    preferences = bpy.context.preferences.addons["cycles"].preferences
+    last_error = None
+
+    for device_type in device_types:
+        try:
+            preferences.compute_device_type = device_type
+            preferences.get_devices()
+            gpu_devices = [device for device in preferences.devices if device.type == device_type]
+            if not gpu_devices:
+                continue
+
+            for device in preferences.devices:
+                device.use = device.type == device_type
+            scene.cycles.device = "GPU"
+            names = ", ".join(device.name for device in gpu_devices)
+            enabled = ", ".join(
+                f"{device.name} ({device.type})"
+                for device in preferences.devices
+                if device.use
+            )
+            log(f"GPU rendering enabled with {device_type}: {names}; active devices: {enabled}")
+            return device_type
+        except Exception as e:
+            last_error = e
+
+    scene.cycles.device = "CPU"
+    reason = f": {last_error}" if last_error else ""
+    log(f"GPU rendering not available, falling back to CPU{reason}")
+    return "CPU"
 
 
 def render_rgb(scene, vl, filepath):
-    """Render the RGB pass with transparent background, then composite on white."""
+    """Render the RGB pass with a compositor-generated white background."""
     scene.render.image_settings.file_format = "PNG"
     scene.render.image_settings.color_mode = "RGBA"
     scene.render.image_settings.color_depth = "8"
-    scene.render.film_transparent = True  # Transparent for compositing
+    scene.render.film_transparent = True
+    scene.render.use_compositing = True
     vl.use_pass_combined = True
     vl.use_pass_z = False
     vl.use_pass_object_index = False
     scene.render.filepath = filepath
     bpy.ops.render.render(write_still=True)
-    # Composite transparent -> white background
-    composite_on_white(filepath)
 
 
 def render_mask(scene, vl, mesh_objects, filepath):
@@ -345,6 +356,7 @@ def render_mask(scene, vl, mesh_objects, filepath):
     scene.render.image_settings.color_mode = "RGBA"
     scene.render.image_settings.color_depth = "8"
     scene.render.film_transparent = True
+    scene.render.use_compositing = False
     vl.use_pass_combined = True
     vl.use_pass_z = False
     vl.use_pass_object_index = False
@@ -355,7 +367,7 @@ def render_mask(scene, vl, mesh_objects, filepath):
     restore_materials(mesh_objects, original)
 
 
-def render_depth(scene, vl, filepath):
+def render_depth(scene, vl, filepath, ground):
     """Render depth map as OpenEXR."""
     scene.render.image_settings.file_format = "OPEN_EXR"
     scene.render.image_settings.color_mode = "RGB"
@@ -363,12 +375,16 @@ def render_depth(scene, vl, filepath):
     vl.use_pass_combined = False
     vl.use_pass_z = True
     scene.render.film_transparent = False  # Depth needs opaque background
+    scene.render.use_compositing = False
+    ground.hide_render = True
     scene.render.filepath = filepath
     bpy.ops.render.render(write_still=True)
+    ground.hide_render = False
     # Restore defaults
     vl.use_pass_combined = True
     vl.use_pass_z = False
     scene.render.film_transparent = True
+    scene.render.use_compositing = True
 
 
 # ─── Ground Truth Extraction ────────────────────────────────────────
@@ -525,6 +541,8 @@ def export_voc(annotations, output_dir, width, height):
 
 def main():
     args = parse_args()
+    if not 0.5 <= args.zoom <= 2.0:
+        raise ValueError("Camera zoom must be between 0.5 and 2.0")
 
     images_dir = os.path.join(args.output, "images")
     masks_dir = os.path.join(args.output, "masks")
@@ -536,7 +554,11 @@ def main():
     log(f"Starting SynGen Polygon render script")
     log(f"Model: {args.model}")
     log(f"Output: {args.output}")
-    log(f"Views: {args.num_views}, Seed: {args.seed}, Resolution: {args.width}x{args.height}")
+    log(
+        f"Views: {args.num_views}, Seed: {args.seed}, Resolution: "
+        f"{args.width}x{args.height}, Zoom: {args.zoom}x"
+    )
+    log(f"Auxiliary passes: {'enabled' if args.auxiliary_passes else 'disabled'}")
 
     # Load DR parameters (utf-8-sig handles BOM from Windows tools)
     with open(args.dr_params, "r", encoding="utf-8-sig") as f:
@@ -546,7 +568,9 @@ def main():
     # Set up scene
     clear_scene()
     mesh_objects = import_model(args.model)
-    scene, cam_obj, key_light_data = setup_scene(args, mesh_objects)
+    model_bounds = get_model_bounds(mesh_objects)
+    model_center, _, _, bbox_diagonal = model_bounds
+    scene, cam_obj, ground = setup_scene(args, mesh_objects, model_bounds)
 
     view_layer = scene.view_layers[0]
 
@@ -559,19 +583,17 @@ def main():
         view_num = i + 1
         log(f"Rendering view {view_num}/{len(dr_params)}...")
 
-        # Apply domain randomization
-        apply_dr_params(mesh_objects, params, cam_obj, key_light_data)
+        # Keep the imported model and fixed light unchanged; vary the camera only.
+        apply_camera_view(params, cam_obj, model_center, bbox_diagonal, args.zoom)
 
         filename_base = f"img_{args.job_id}_{view_num}"
 
         # 1. RGB image (combined pass, PNG)
         render_rgb(scene, view_layer, os.path.join(images_dir, filename_base))
 
-        # 2. Segmentation mask (flat materials, PNG)
-        render_mask(scene, view_layer, mesh_objects, os.path.join(masks_dir, filename_base))
-
-        # 3. Depth map (Z pass, EXR)
-        render_depth(scene, view_layer, os.path.join(depth_dir, filename_base))
+        if args.auxiliary_passes:
+            render_mask(scene, view_layer, mesh_objects, os.path.join(masks_dir, filename_base))
+            render_depth(scene, view_layer, os.path.join(depth_dir, filename_base), ground)
 
         # Extract 2D bounding box
         bbox = extract_bbox_2d(cam_obj, mesh_objects, args.width, args.height)

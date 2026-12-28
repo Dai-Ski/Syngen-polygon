@@ -1,12 +1,12 @@
 import { Router } from "express";
 import { isWorkflowRunning, startWorkflow, stopWorkflow, getCurrentJobId } from "../services/blender";
-import { getCurrentModelPath } from "./upload";
+import { getCurrentModelId, getCurrentModelFilename, getCurrentModelPath } from "./upload";
 import { log, setStatus } from "../services/websocket";
 import { config } from "../config";
 
 const router = Router();
 
-router.post("/start", async (_req, res, next) => {
+router.post("/start", async (req, res, next) => {
   try {
     if (isWorkflowRunning()) {
       return res.status(409).json({
@@ -30,8 +30,43 @@ router.post("/start", async (_req, res, next) => {
       });
     }
 
-    const modelFilename = require("path").basename(modelPath);
-    const jobId = await startWorkflow(modelPath, modelFilename, config.defaultNumViews);
+    const modelFilename = getCurrentModelFilename() || require("path").basename(modelPath);
+    const modelId = getCurrentModelId();
+    if (!modelId) {
+      return res.status(400).json({
+        success: false,
+        message: "Model identity is unavailable. Upload the model again.",
+      });
+    }
+
+    const cameraZoom = req.body?.cameraZoom ?? 1;
+    const includeAuxiliaryPasses = req.body?.includeAuxiliaryPasses ?? false;
+    if (
+      typeof cameraZoom !== "number" ||
+      !Number.isFinite(cameraZoom) ||
+      cameraZoom < 0.5 ||
+      cameraZoom > 2
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Camera zoom must be a number between 0.5 and 2.",
+      });
+    }
+    if (typeof includeAuxiliaryPasses !== "boolean") {
+      return res.status(400).json({
+        success: false,
+        message: "includeAuxiliaryPasses must be a boolean.",
+      });
+    }
+
+    const jobId = await startWorkflow(
+      modelPath,
+      modelFilename,
+      modelId,
+      config.defaultNumViews,
+      cameraZoom,
+      includeAuxiliaryPasses
+    );
 
     res.json({
       success: true,

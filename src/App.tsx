@@ -31,40 +31,53 @@ export default function App() {
       setIsRunning(msg.running);
     }
     if (msg.type === "image_generated") {
-      setImageCount(msg.count);
       setGalleryRefresh((prev) => prev + 1);
     }
   }, []);
 
   useEffect(() => {
+    let disposed = false;
+    const initialConnectTimeout = window.setTimeout(() => connect(), 0);
+
     const connect = () => {
+      if (disposed) return;
       const ws = createWebSocket(
         addLog,
-        () => setWsConnected(false),
         () => {
+          if (!disposed) setWsConnected(false);
+        },
+        () => {
+          if (disposed) return;
           setWsConnected(false);
-          if (!reconnectTimeoutRef.current) {
-            reconnectTimeoutRef.current = window.setTimeout(connect, 3000);
+          if (reconnectTimeoutRef.current === null) {
+            reconnectTimeoutRef.current = window.setTimeout(() => {
+              reconnectTimeoutRef.current = null;
+              connect();
+            }, 3000);
           }
         }
       );
 
       ws.onopen = () => {
+        if (disposed) return;
         setWsConnected(true);
-        reconnectTimeoutRef.current = null;
       };
 
       wsRef.current = ws;
     };
 
-    connect();
-
     return () => {
-      if (wsRef.current) {
-        wsRef.current.close();
+      disposed = true;
+      window.clearTimeout(initialConnectTimeout);
+      if (reconnectTimeoutRef.current !== null) {
+        window.clearTimeout(reconnectTimeoutRef.current);
+        reconnectTimeoutRef.current = null;
       }
-      if (reconnectTimeoutRef.current) {
-        clearTimeout(reconnectTimeoutRef.current);
+      if (wsRef.current) {
+        wsRef.current.onclose = null;
+        wsRef.current.onerror = null;
+        wsRef.current.close();
+        wsRef.current = null;
       }
     };
   }, [addLog]);
@@ -96,16 +109,12 @@ export default function App() {
     setUploadedFile(info);
   };
 
-  const handleStart = async () => {
-    const response = await apiRef.current.startWorkflow();
+  const handleStart = async (cameraZoom: number, includeAuxiliaryPasses: boolean) => {
+    const response = await apiRef.current.startWorkflow(cameraZoom, includeAuxiliaryPasses);
     console.log("Workflow started:", response.jobId);
   };
 
   const handleStop = async () => {
-    const status = await apiRef.current.getWorkflowStatus();
-    if (status.jobId) {
-      await apiRef.current.clearImages(status.jobId);
-    }
     await apiRef.current.stopWorkflow();
     console.log("Workflow stop requested");
   };
@@ -115,7 +124,10 @@ export default function App() {
       <div className="flex flex-col w-80 border-r border-gray-800 p-6 overflow-y-auto">
         <h1 className="text-xl font-bold mb-6">SynGen Polygon</h1>
 
-        <UploadSection onUploadComplete={handleUploadComplete} />
+        <UploadSection
+          onUploadComplete={handleUploadComplete}
+          onUploadRemove={() => setUploadedFile(null)}
+        />
 
         <WorkflowControls
           modelUploaded={uploadedFile !== null}
@@ -129,7 +141,12 @@ export default function App() {
       </div>
 
       <div className="flex-1 p-6 overflow-auto bg-gray-950">
-        <ImageGallery key={galleryRefresh} />
+        <ImageGallery
+          key={galleryRefresh}
+          onImageCountChange={setImageCount}
+          modelId={uploadedFile?.modelId}
+          workflowRunning={isRunning}
+        />
       </div>
     </div>
   );

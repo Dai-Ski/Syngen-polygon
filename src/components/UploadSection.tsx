@@ -1,6 +1,8 @@
-import { useState, useCallback } from "react";
+import { lazy, Suspense, useState, useCallback } from "react";
 import type { UploadResponse } from "../types";
 import { ApiClient } from "../api/client";
+
+const ModelPreview = lazy(() => import("./ModelPreview"));
 
 const SUPPORTED_EXTENSIONS = [".glb", ".gltf", ".obj", ".fbx", ".stl", ".ply"];
 
@@ -8,11 +10,16 @@ const api = new ApiClient();
 
 export interface UploadSectionProps {
   onUploadComplete: (info: UploadResponse) => void;
+  onUploadRemove: () => void;
 }
 
-export default function UploadSection({ onUploadComplete }: UploadSectionProps) {
+export default function UploadSection({
+  onUploadComplete,
+  onUploadRemove,
+}: UploadSectionProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploadedFilename, setUploadedFilename] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -24,6 +31,9 @@ export default function UploadSection({ onUploadComplete }: UploadSectionProps) 
         return;
       }
 
+      onUploadRemove();
+      setSelectedFile(file);
+      setUploadedFilename(null);
       setIsUploading(true);
       setError(null);
 
@@ -37,7 +47,7 @@ export default function UploadSection({ onUploadComplete }: UploadSectionProps) 
         setIsUploading(false);
       }
     },
-    [onUploadComplete]
+    [onUploadComplete, onUploadRemove]
   );
 
   const handleDrop = useCallback(
@@ -71,12 +81,16 @@ export default function UploadSection({ onUploadComplete }: UploadSectionProps) 
       if (file) {
         handleFileSelect(file);
       }
+      e.target.value = "";
     },
     [handleFileSelect]
   );
 
   const handleRemove = () => {
+    setSelectedFile(null);
     setUploadedFilename(null);
+    setError(null);
+    onUploadRemove();
   };
 
   return (
@@ -85,43 +99,61 @@ export default function UploadSection({ onUploadComplete }: UploadSectionProps) 
         3D Model
       </h2>
 
-      {uploadedFilename ? (
-        <div className="flex items-center justify-between p-4 bg-gray-800 border border-gray-700 rounded-lg">
-          <div className="flex items-center gap-3">
-            <svg
-              className="w-5 h-5 text-blue-400"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
+      {selectedFile ? (
+        <div
+          className={`overflow-hidden rounded-lg border bg-gray-800 ${
+            isDragging ? "border-blue-500" : "border-gray-700"
+          } ${isUploading ? "opacity-70" : ""}`}
+          onDrop={handleDrop}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+        >
+          <div className="h-40">
+            <Suspense
+              fallback={
+                <div className="flex h-full items-center justify-center text-sm text-gray-400">
+                  Loading preview...
+                </div>
+              }
             >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M5 19h14l-3-6h2l-5-7-5 7h2l-3 6z"
-              />
-            </svg>
-            <span className="text-sm text-gray-200">{uploadedFilename}</span>
+              <ModelPreview file={selectedFile} />
+            </Suspense>
           </div>
-          <button
-            onClick={handleRemove}
-            className="text-gray-500 hover:text-gray-300"
-            title="Remove model"
-          >
-            <svg
-              className="w-4 h-4"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M6 18L18 6M6 6l12 12"
-              />
-            </svg>
-          </button>
+          <div className="flex items-center justify-between gap-2 border-t border-gray-700 p-3">
+            <div className="min-w-0">
+              <p className="truncate text-sm text-gray-200">
+                {uploadedFilename || selectedFile.name}
+              </p>
+              <p className="text-xs text-gray-400">
+                {isUploading
+                  ? "Uploading..."
+                  : uploadedFilename
+                    ? "Uploaded"
+                    : "Preview loaded"}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <label className="cursor-pointer rounded px-2 py-1 text-xs text-blue-300 hover:bg-gray-700">
+                Replace
+                <input
+                  type="file"
+                  accept={SUPPORTED_EXTENSIONS.join(",")}
+                  onChange={handleInputChange}
+                  disabled={isUploading}
+                  className="hidden"
+                />
+              </label>
+              <button
+                onClick={handleRemove}
+                disabled={isUploading}
+                className="rounded px-2 py-1 text-xs text-gray-400 hover:bg-gray-700 hover:text-gray-200 disabled:opacity-50"
+                title="Remove model"
+              >
+                Remove
+              </button>
+            </div>
+          </div>
+          {error && <p className="px-3 pb-3 text-sm text-red-400">{error}</p>}
         </div>
       ) : (
         <>
@@ -137,7 +169,7 @@ export default function UploadSection({ onUploadComplete }: UploadSectionProps) 
           >
             <input
               type="file"
-              accept={SUPPORTED_EXTENSIONS.map((e) => e + ",*").join(",")}
+              accept={SUPPORTED_EXTENSIONS.join(",")}
               onChange={handleInputChange}
               disabled={isUploading}
               className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
@@ -158,18 +190,14 @@ export default function UploadSection({ onUploadComplete }: UploadSectionProps) 
             </svg>
 
             <p className="text-sm text-gray-400 mb-1">
-              {isUploading
-                ? "Uploading..."
-                : "Drag & drop a 3D model, or click to browse"}
+              Drag & drop a 3D model, or click to browse
             </p>
             <p className="text-xs text-gray-600">
               GLB, GLTF, OBJ, FBX, STL, PLY
             </p>
           </div>
 
-          {error && (
-            <p className="mt-2 text-sm text-red-400">{error}</p>
-          )}
+          {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
         </>
       )}
     </div>

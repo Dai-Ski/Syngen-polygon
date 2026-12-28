@@ -33,9 +33,14 @@ export class ApiClient {
     return res.json();
   }
 
-  async startWorkflow(): Promise<StartWorkflowResponse> {
+  async startWorkflow(
+    cameraZoom: number,
+    includeAuxiliaryPasses: boolean
+  ): Promise<StartWorkflowResponse> {
     const res = await fetch(`${this.baseUrl}/api/workflow/start`, {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cameraZoom, includeAuxiliaryPasses }),
     });
 
     if (!res.ok) {
@@ -90,8 +95,39 @@ export class ApiClient {
     return res.json();
   }
 
-  async getImageCount(): Promise<number> {
-    const res = await fetch(`${this.baseUrl}/api/images/count`);
+  async deleteImage(imageId: string): Promise<{ success: boolean; deleted: number }> {
+    const res = await fetch(
+      `${this.baseUrl}/api/images/${encodeURIComponent(imageId)}`,
+      { method: "DELETE" }
+    );
+
+    if (!res.ok) {
+      throw new Error(`Failed to delete image: ${res.statusText}`);
+    }
+
+    return res.json();
+  }
+
+  async clearAllImages(): Promise<{ success: boolean; deleted: number }> {
+    const res = await fetch(`${this.baseUrl}/api/images/clear-all`, {
+      method: "DELETE",
+    });
+
+    if (!res.ok) {
+      const error = (await res.json().catch(() => null)) as
+        | { error?: string }
+        | null;
+      throw new Error(
+        error?.error || `Failed to delete all images: ${res.statusText}`
+      );
+    }
+
+    return res.json();
+  }
+
+  async getImageCount(modelId?: string): Promise<number> {
+    const query = modelId ? `?modelId=${encodeURIComponent(modelId)}` : "";
+    const res = await fetch(`${this.baseUrl}/api/images/count${query}`);
 
     if (!res.ok) {
       throw new Error(`Failed to fetch image count: ${res.statusText}`);
@@ -101,9 +137,11 @@ export class ApiClient {
     return data.count;
   }
 
-  async getImages(limit = 10, offset = 0): Promise<ImagesResponse> {
+  async getImages(limit = 10, offset = 0, modelId?: string): Promise<ImagesResponse> {
+    const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    if (modelId) params.set("modelId", modelId);
     const res = await fetch(
-      `${this.baseUrl}/api/images?limit=${limit}&offset=${offset}`
+      `${this.baseUrl}/api/images?${params.toString()}`
     );
 
     if (!res.ok) {

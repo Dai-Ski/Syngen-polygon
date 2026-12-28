@@ -1,4 +1,5 @@
 import { Router } from "express";
+import crypto from "crypto";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
@@ -11,8 +12,8 @@ const storage = multer.diskStorage({
   destination: (_req, _file, cb) => {
     cb(null, paths.models);
   },
-  filename: (_req, file, cb) => {
-    cb(null, file.originalname);
+  filename: (_req, _file, cb) => {
+    cb(null, `${crypto.randomUUID()}.upload`);
   },
 });
 
@@ -28,20 +29,25 @@ const upload = multer({
 
 // Track the latest uploaded model path (in-memory; in production use DB)
 let currentModelPath: string | null = null;
+let currentModelFilename: string | null = null;
+let currentModelId: string | null = null;
 
 export function getCurrentModelPath(): string | null {
   return currentModelPath;
 }
 
 export function getCurrentModelFilename(): string | null {
-  if (!currentModelPath) return null;
-  return path.basename(currentModelPath);
+  return currentModelFilename;
+}
+
+export function getCurrentModelId(): string | null {
+  return currentModelId;
 }
 
 router.post(
   "/upload",
   upload.single("file"),
-  (req, res) => {
+  (req, res, next) => {
     if (!req.file) {
       return res.status(400).json({
         success: false,
@@ -49,16 +55,36 @@ router.post(
       });
     }
 
-    const modelPath = path.join(paths.models, req.file.originalname);
-    currentModelPath = modelPath;
+    try {
+      const modelId = crypto
+        .createHash("sha256")
+        .update(fs.readFileSync(req.file.path))
+        .digest("hex");
+      const extension = path.extname(req.file.originalname).toLowerCase();
+      const modelFilename = `${modelId}${extension}`;
+      const modelPath = path.join(paths.models, modelFilename);
 
-    log(`Model uploaded: ${req.file.originalname} (${req.file.size} bytes)`);
+      if (fs.existsSync(modelPath)) {
+        fs.unlinkSync(req.file.path);
+      } else {
+        fs.renameSync(req.file.path, modelPath);
+      }
 
-    res.json({
-      success: true,
-      filename: req.file.originalname,
-      size: req.file.size,
-    });
+      currentModelPath = modelPath;
+      currentModelFilename = req.file.originalname;
+      currentModelId = modelId;
+
+      log(`Model uploaded: ${req.file.originalname} (${req.file.size} bytes)`);
+
+      res.json({
+        success: true,
+        filename: req.file.originalname,
+        size: req.file.size,
+        modelId,
+      });
+    } catch (err) {
+      next(err);
+    }
   }
 );
 
