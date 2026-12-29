@@ -189,6 +189,58 @@ export default function App() {
               </span>
             </button>
           </div>
+
+          {activeTab === "preview" && (
+            <div className="flex items-center gap-2 flex-wrap">
+              {modelStats && (
+                <span className="text-xs text-gray-400 bg-gray-900 border border-gray-800 px-2.5 py-1 rounded-md">
+                  {modelStats.dimensions.map((d) => d.toFixed(2)).join(" × ")} units
+                  {" · "}
+                  {modelStats.triangles.toLocaleString()} tris
+                </span>
+              )}
+
+              <button
+                onClick={() => setAutoCenter((v) => !v)}
+                disabled={!modelPreviewUrl}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors ${
+                  autoCenter
+                    ? "bg-gray-800 border-blue-500/60 text-blue-300"
+                    : "bg-gray-900 border-gray-800 text-gray-400 hover:text-gray-200"
+                } disabled:opacity-40 disabled:cursor-not-allowed`}
+              >
+                Auto-Center
+              </button>
+
+              <button
+                onClick={() => setWireframe((v) => !v)}
+                disabled={!modelPreviewUrl}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors ${
+                  wireframe
+                    ? "bg-gray-800 border-blue-500/60 text-blue-300"
+                    : "bg-gray-900 border-gray-800 text-gray-400 hover:text-gray-200"
+                } disabled:opacity-40 disabled:cursor-not-allowed`}
+              >
+                Wireframe
+              </button>
+
+              <button
+                onClick={() => setRandomizeTick((n) => n + 1)}
+                disabled={!modelPreviewUrl}
+                className="px-2.5 py-1 rounded-md text-xs font-medium bg-indigo-600 hover:bg-indigo-700 text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Randomize Pose
+              </button>
+
+              <button
+                onClick={() => setRandomizeTick(0)}
+                disabled={!modelPreviewUrl || randomizeTick === 0}
+                className="px-2.5 py-1 rounded-md text-xs font-medium bg-gray-800 hover:bg-gray-700 text-gray-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Reset Pose
+              </button>
+            </div>
+          )}
         </div>
 
         {activeTab === "preview" ? (
