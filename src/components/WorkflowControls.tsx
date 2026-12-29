@@ -29,9 +29,49 @@ export default function WorkflowControls({
   const [isStopping, setIsStopping] = useState(false);
   const [cameraZoom, setCameraZoom] = useState(1);
   const [includeAuxiliaryPasses, setIncludeAuxiliaryPasses] = useState(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+
+  const runStartTimeRef = useRef<number | null>(null);
+  const runStartCountRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!isRunning) {
+      runStartTimeRef.current = null;
+      return;
+    }
+
+    if (runStartTimeRef.current === null) {
+      runStartTimeRef.current = Date.now();
+      runStartCountRef.current = imageCount;
+    }
+
+    const timer = window.setInterval(() => {
+      if (runStartTimeRef.current !== null) {
+        setElapsedSeconds(Math.floor((Date.now() - runStartTimeRef.current) / 1000));
+      }
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [isRunning]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const completedInRun = isRunning
+    ? Math.max(0, imageCount - runStartCountRef.current)
+    : 0;
+  const progressPct = Math.min(
+    100,
+    Math.round((completedInRun / Math.max(1, totalViews)) * 100)
+  );
+  const etaSeconds =
+    isRunning && completedInRun >= 1 && elapsedSeconds > 0
+      ? Math.max(
+          0,
+          Math.round((elapsedSeconds / completedInRun) * (totalViews - completedInRun))
+        )
+      : null;
 
   const handleStart = async () => {
     if (isRunning) return;
+    setElapsedSeconds(0);
     setIsStarting(true);
     try {
       await onStart(cameraZoom, includeAuxiliaryPasses);
