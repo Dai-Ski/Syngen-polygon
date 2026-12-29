@@ -1,9 +1,18 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+
+const DEFAULT_TOTAL_VIEWS = 100;
+
+function formatDuration(totalSeconds: number): string {
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
 
 export interface WorkflowControlsProps {
   modelUploaded: boolean;
   isRunning: boolean;
   imageCount: number;
+  totalViews?: number;
   onStart: (cameraZoom: number, includeAuxiliaryPasses: boolean) => void | Promise<void>;
   onStop: () => void;
 }
@@ -12,6 +21,7 @@ export default function WorkflowControls({
   modelUploaded,
   isRunning,
   imageCount,
+  totalViews = DEFAULT_TOTAL_VIEWS,
   onStart,
   onStop,
 }: WorkflowControlsProps) {
