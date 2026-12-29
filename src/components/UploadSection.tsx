@@ -6,6 +6,11 @@ const ModelPreview = lazy(() => import("./ModelPreview"));
 
 const SUPPORTED_EXTENSIONS = [".glb", ".gltf", ".obj", ".fbx", ".stl", ".ply"];
 
+const SAMPLE_MODELS = [
+  { label: "Screw", filename: "test_model.glb", url: "/samples/test_model.glb" },
+  { label: "Pen", filename: "test_pen.glb", url: "/samples/test_pen.glb" },
+] as const;
+
 const api = new ApiClient();
 
 export interface UploadSectionProps {
@@ -93,6 +98,29 @@ export default function UploadSection({
     setError(null);
     onUploadRemove();
   };
+
+  const handleSampleLoad = useCallback(
+    async (sample: (typeof SAMPLE_MODELS)[number]) => {
+      if (isUploading) return;
+      setIsUploading(true);
+      setError(null);
+      try {
+        const res = await fetch(sample.url);
+        if (!res.ok) {
+          throw new Error(`Failed to load sample ${sample.label}`);
+        }
+        const blob = await res.blob();
+        const file = new File([blob], sample.filename, {
+          type: "model/gltf-binary",
+        });
+        await handleFileSelect(file);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to load sample");
+        setIsUploading(false);
+      }
+    },
+    [handleFileSelect, isUploading]
+  );
 
   return (
     <div className="mb-6">
