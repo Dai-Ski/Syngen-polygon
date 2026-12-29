@@ -166,6 +166,7 @@ function LoadedModel({
   position,
   rotation,
   scale,
+  wireframe,
   autoCenter,
   controlsRef,
   onModelStats,
@@ -243,11 +244,25 @@ function LoadedModel({
     };
   }, [modelUrl, fileName]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    if (rawObject) {
+      applyWireframe(rawObject, wireframe);
+    }
+  }, [rawObject, wireframe]);
+
+  const centerOffset = useMemo<[number, number, number]>(() => {
+    if (!rawObject || !autoCenter) return [0, 0, 0];
+    const box = new THREE.Box3().setFromObject(rawObject);
+    const center = new THREE.Vector3();
+    box.getCenter(center);
+    return [-center.x, -box.min.y, -center.z];
+  }, [rawObject, autoCenter]);
+
   if (!rawObject) return null;
 
   return (
     <group position={position} rotation={rotation} scale={scale}>
-      <primitive object={rawObject} />
+      <primitive object={rawObject} position={centerOffset} />
     </group>
   );
 }
