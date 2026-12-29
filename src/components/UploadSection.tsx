@@ -82,6 +82,7 @@ export default function UploadSection({
 
   const handleRemove = () => {
     setUploadedFilename(null);
+    onModelRemove?.();
   };
 
   return (
