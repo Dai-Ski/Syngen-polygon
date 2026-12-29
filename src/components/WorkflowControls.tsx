@@ -230,9 +230,30 @@ export default function WorkflowControls({
       </div>
 
       {isRunning && (
-        <div className="flex items-center gap-2 text-sm text-blue-400">
-          <div className="w-2 h-2 bg-blue-400 rounded-full animate-pulse"></div>
-          <span>Workflow in progress</span>
+        <div className="mt-3 p-3 rounded-lg bg-gray-800/70 border border-gray-700/80 space-y-2">
+          <div className="flex items-center justify-between text-xs">
+            <span className="flex items-center gap-2 text-blue-400 font-medium">
+              <span className="w-2 h-2 bg-blue-400 rounded-full animate-pulse" />
+              Rendering {completedInRun} / {totalViews}
+            </span>
+            <span className="text-gray-300 font-semibold">{progressPct}%</span>
+          </div>
+
+          <div className="w-full h-2 bg-gray-900 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-blue-500 transition-all duration-300"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+
+          <div className="flex items-center justify-between text-[11px] text-gray-400">
+            <span>Elapsed: {formatDuration(elapsedSeconds)}</span>
+            <span>
+              {etaSeconds !== null
+                ? `ETA: ~${formatDuration(etaSeconds)}`
+                : "Calculating ETA..."}
+            </span>
+          </div>
         </div>
       )}
 
