@@ -102,6 +102,14 @@ export default function App() {
     fetchWorkflowStatus();
   }, [fetchInitialCount, fetchWorkflowStatus]);
 
+  useEffect(() => {
+    return () => {
+      if (modelPreviewUrl) {
+        URL.revokeObjectURL(modelPreviewUrl);
+      }
+    };
+  }, [modelPreviewUrl]);
+
   const handleUploadComplete = (info: UploadResponse) => {
     setUploadedFile(info);
   };
