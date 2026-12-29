@@ -90,6 +90,63 @@ function applyWireframe(root: THREE.Object3D, wireframe: boolean) {
   });
 }
 
+async function loadModelByExtension(
+  url: string,
+  fileName: string
+): Promise<THREE.Object3D> {
+  const ext = "." + (fileName.split(".").pop()?.toLowerCase() ?? "");
+
+  if (ext === ".glb" || ext === ".gltf") {
+    const loader = new GLTFLoader();
+    const gltf = await loader.loadAsync(url);
+    return gltf.scene;
+  }
+
+  if (ext === ".obj") {
+    const loader = new OBJLoader();
+    return loader.loadAsync(url);
+  }
+
+  if (ext === ".fbx") {
+    const loader = new FBXLoader();
+    return loader.loadAsync(url);
+  }
+
+  if (ext === ".stl") {
+    const loader = new STLLoader();
+    const geometry = await loader.loadAsync(url);
+    geometry.computeVertexNormals();
+    const material = new THREE.MeshStandardMaterial({
+      color: "#94a3b8",
+      roughness: 0.45,
+      metalness: 0.15,
+    });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  if (ext === ".ply") {
+    const loader = new PLYLoader();
+    const geometry = await loader.loadAsync(url);
+    geometry.computeVertexNormals();
+    const hasColors = Boolean(geometry.attributes.color);
+    const material = new THREE.MeshStandardMaterial({
+      color: hasColors ? "#ffffff" : "#94a3b8",
+      vertexColors: hasColors,
+      roughness: 0.5,
+      metalness: 0.1,
+    });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  throw new Error(`Unsupported 3D preview format: ${ext}`);
+}
+
 export default function SceneViewer({
   modelUrl,
   fileName,
