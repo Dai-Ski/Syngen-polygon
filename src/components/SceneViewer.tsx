@@ -75,6 +75,21 @@ function computeStats(root: THREE.Object3D): ModelStats {
   };
 }
 
+function applyWireframe(root: THREE.Object3D, wireframe: boolean) {
+  root.traverse((child) => {
+    if (child instanceof THREE.Mesh) {
+      const materials = Array.isArray(child.material)
+        ? child.material
+        : [child.material];
+      for (const mat of materials) {
+        if (mat && "wireframe" in mat) {
+          (mat as THREE.MeshStandardMaterial).wireframe = wireframe;
+        }
+      }
+    }
+  });
+}
+
 export default function SceneViewer({
   modelUrl,
   fileName,
