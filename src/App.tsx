@@ -162,8 +162,59 @@ export default function App() {
         <LogsPanel messages={logs} isConnected={wsConnected} />
       </div>
 
-      <div className="flex-1 p-6 overflow-auto bg-gray-950">
-        <ImageGallery key={galleryRefresh} />
+      <div className="flex-1 flex flex-col p-6 overflow-hidden bg-gray-950">
+        <div className="flex items-center justify-between border-b border-gray-800 pb-3 mb-4">
+          <div className="flex gap-2">
+            <button
+              onClick={() => setActiveTab("preview")}
+              className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                activeTab === "preview"
+                  ? "bg-blue-600 text-white"
+                  : "bg-gray-900 text-gray-400 hover:text-gray-200 hover:bg-gray-800"
+              }`}
+            >
+              3D Preview
+            </button>
+            <button
+              onClick={() => setActiveTab("gallery")}
+              className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${
+                activeTab === "gallery"
+                  ? "bg-blue-600 text-white"
+                  : "bg-gray-900 text-gray-400 hover:text-gray-200 hover:bg-gray-800"
+              }`}
+            >
+              Latest Images
+              <span className="px-1.5 py-0.5 text-xs rounded bg-gray-800 text-gray-300">
+                {imageCount}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {activeTab === "preview" ? (
+          <div className="flex-1 flex flex-col min-h-0">
+            {previewError && (
+              <div className="mb-3 px-3 py-2 rounded-lg bg-red-950/60 border border-red-800 text-xs text-red-300">
+                Preview error: {previewError}
+              </div>
+            )}
+            <div className="flex-1 min-h-0">
+              <SceneViewer
+                modelUrl={modelPreviewUrl}
+                fileName={uploadedFile?.filename ?? null}
+                randomize={randomizeTick}
+                wireframe={wireframe}
+                autoCenter={autoCenter}
+                onModelStats={setModelStats}
+                onModelError={setPreviewError}
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="flex-1 overflow-auto">
+            <ImageGallery key={galleryRefresh} />
+          </div>
+        )}
       </div>
     </div>
   );
