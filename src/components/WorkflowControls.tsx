@@ -4,7 +4,7 @@ export interface WorkflowControlsProps {
   modelUploaded: boolean;
   isRunning: boolean;
   imageCount: number;
-  onStart: () => void;
+  onStart: (cameraZoom: number, includeAuxiliaryPasses: boolean) => void | Promise<void>;
   onStop: () => void;
 }
 
@@ -17,12 +17,14 @@ export default function WorkflowControls({
 }: WorkflowControlsProps) {
   const [isStarting, setIsStarting] = useState(false);
   const [isStopping, setIsStopping] = useState(false);
+  const [cameraZoom, setCameraZoom] = useState(1);
+  const [includeAuxiliaryPasses, setIncludeAuxiliaryPasses] = useState(false);
 
   const handleStart = async () => {
     if (isRunning) return;
     setIsStarting(true);
     try {
-      await onStart();
+      await onStart(cameraZoom, includeAuxiliaryPasses);
     } finally {
       setIsStarting(false);
     }
@@ -43,6 +45,35 @@ export default function WorkflowControls({
       <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">
         Workflow
       </h2>
+
+      <label className="block mb-4">
+        <span className="flex items-center justify-between text-sm text-gray-300 mb-2">
+          <span>Camera zoom</span>
+          <span>{cameraZoom.toFixed(1)}x</span>
+        </span>
+        <input
+          type="range"
+          min="0.5"
+          max="2"
+          step="0.1"
+          value={cameraZoom}
+          onChange={(event) => setCameraZoom(Number(event.target.value))}
+          disabled={isRunning}
+          className="w-full accent-blue-500"
+        />
+        <span className="text-xs text-gray-500">Higher values frame the model closer.</span>
+      </label>
+
+      <label className="flex items-start gap-2 text-xs text-gray-400 mb-4">
+        <input
+          type="checkbox"
+          checked={includeAuxiliaryPasses}
+          onChange={(event) => setIncludeAuxiliaryPasses(event.target.checked)}
+          disabled={isRunning}
+          className="mt-0.5 accent-blue-500"
+        />
+        <span>Also render segmentation masks and depth maps (slower)</span>
+      </label>
 
       <div className="flex gap-3 mb-4">
         <button

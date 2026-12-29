@@ -34,17 +34,12 @@ export interface ImagesResponse {
 }
 
 export interface DRParams {
-  position: [number, number, number];
-  rotation: [number, number, number];
-  scale: number;
-  lightIntensity: number;
-  lightTemperature: number;
-  cameraPosition: [number, number, number];
-  materialColor: string;
+  cameraDirection: [number, number, number];
 }
 
 export interface JobRecord {
   id: string;
+  modelId?: string;
   modelPath: string;
   modelFilename: string;
   outputDir: string;
@@ -60,6 +55,7 @@ export interface ImageRecord {
   filename: string;
   path: string;
   jobId: string;
+  modelId?: string;
   viewNumber: number;
   timestamp: string;
 }

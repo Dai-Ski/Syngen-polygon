@@ -1,50 +1,16 @@
 import type { DRParams } from "../types";
 
-// Reusing the parameter ranges from the frontend's src/utils/randomization.ts
-// but generating full parameter sets for batch rendering
-
-const COLORS = [
-  "#3b82f6",
-  "#ef4444",
-  "#10b981",
-  "#f59e0b",
-  "#8b5cf6",
-  "#ec4899",
-  "#06b6d4",
-  "#84cc16",
-];
-
-function random(min: number, max: number): number {
-  return Math.random() * (max - min) + min;
-}
-
-function randomInt(min: number, max: number): number {
-  return Math.floor(random(min, max + 1));
-}
-
 export function generateParams(rng: () => number): DRParams {
-  const colorTemp = Math.round(random(2500, 10000));
+  const azimuth = rng() * Math.PI * 2;
+  const elevation = Math.PI / 12 + rng() * (Math.PI / 3);
+  const horizontal = Math.cos(elevation);
 
   return {
-    position: [
-      rng() * 4 - 2,
-      rng() * 1,
-      rng() * 4 - 2,
-    ] as [number, number, number],
-    rotation: [
-      rng() * Math.PI * 2,
-      rng() * Math.PI * 2,
-      rng() * Math.PI * 2,
-    ] as [number, number, number],
-    scale: rng() * 0.8 + 0.7,
-    lightIntensity: rng() * 2.5 + 0.5,
-    lightTemperature: colorTemp,
-    cameraPosition: [
-      rng() * 4 + 2,
-      rng() * 3 + 1,
-      rng() * 4 + 2,
-    ] as [number, number, number],
-    materialColor: COLORS[randomInt(0, COLORS.length - 1)],
+    cameraDirection: [
+      horizontal * Math.cos(azimuth),
+      horizontal * Math.sin(azimuth),
+      Math.sin(elevation),
+    ],
   };
 }
 
