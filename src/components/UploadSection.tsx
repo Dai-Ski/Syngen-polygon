@@ -7,10 +7,14 @@ const SUPPORTED_EXTENSIONS = [".glb", ".gltf", ".obj", ".fbx", ".stl", ".ply"];
 const api = new ApiClient();
 
 export interface UploadSectionProps {
-  onUploadComplete: (info: UploadResponse) => void;
+  onUploadComplete: (info: UploadResponse, localUrl?: string) => void;
+  onModelRemove?: () => void;
 }
 
-export default function UploadSection({ onUploadComplete }: UploadSectionProps) {
+export default function UploadSection({
+  onUploadComplete,
+  onModelRemove,
+}: UploadSectionProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadedFilename, setUploadedFilename] = useState<string | null>(null);
