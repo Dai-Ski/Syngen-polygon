@@ -271,6 +271,10 @@ export default function SceneViewer({
   modelUrl,
   fileName,
   randomize = 0,
+  wireframe = false,
+  autoCenter = true,
+  onModelStats,
+  onModelError,
 }: SceneViewerProps) {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
 
@@ -296,20 +300,57 @@ export default function SceneViewer({
       <Canvas
         shadows
         gl={{ preserveDrawingBuffer: true, antialias: true }}
-        camera={{ position: [3, 2, 5], fov: 50 }}
+        camera={{
+          position: [3, 2, 5],
+          fov: 50,
+        }}
         style={{ width: "100%", height: "100%" }}
       >
+        <color attach="background" args={["#0f172a"]} />
         <ambientLight intensity={0.7} />
         <directionalLight
           position={[5, 8, 5]}
           intensity={transform.lightIntensity}
           castShadow
         />
-        <Grid infiniteGrid fadeDistance={30} cellColor="#334155" sectionColor="#475569" />
+
+        {modelUrl && fileName && (
+          <LoadedModel
+            modelUrl={modelUrl}
+            fileName={fileName}
+            position={transform.position}
+            rotation={transform.rotation}
+            scale={transform.scale}
+            wireframe={wireframe}
+            autoCenter={autoCenter}
+            controlsRef={controlsRef}
+            onModelStats={onModelStats}
+            onModelError={onModelError}
+          />
+        )}
+
+        <Grid
+          infiniteGrid
+          fadeDistance={30}
+          cellColor="#334155"
+          sectionColor="#475569"
+        />
         <OrbitControls ref={controlsRef} makeDefault />
         <Environment preset="studio" />
       </Canvas>
-      {!modelUrl && fileName === null && <div />}
+
+      {!modelUrl && (
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+          <div className="px-5 py-3 rounded-lg bg-gray-950/80 border border-gray-800 text-center">
+            <p className="text-sm font-medium text-gray-300">
+              No 3D model loaded
+            </p>
+            <p className="text-xs text-gray-500 mt-1">
+              Upload a GLB, GLTF, OBJ, FBX, STL, or PLY file to inspect it in 3D
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
