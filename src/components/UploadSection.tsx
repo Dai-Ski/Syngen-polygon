@@ -9,6 +9,10 @@ const SUPPORTED_EXTENSIONS = [".glb", ".gltf", ".obj", ".fbx", ".stl", ".ply"];
 const SAMPLE_MODELS = [
   { label: "Screw", filename: "test_model.glb", url: "/samples/test_model.glb" },
   { label: "Pen", filename: "test_pen.glb", url: "/samples/test_pen.glb" },
+  { label: "Gear", filename: "test_gear.glb", url: "/samples/test_gear.glb" },
+  { label: "Hex Nut", filename: "test_nut.glb", url: "/samples/test_nut.glb" },
+  { label: "Mug", filename: "test_mug.glb", url: "/samples/test_mug.glb" },
+  { label: "Bottle", filename: "test_bottle.glb", url: "/samples/test_bottle.glb" },
 ] as const;
 
 const api = new ApiClient();
@@ -242,19 +246,21 @@ export default function UploadSection({
             </p>
           </div>
 
-          <div className="flex items-center gap-2 pt-0.5">
-            <span className="text-[11px] text-zinc-500">Try sample:</span>
-            {SAMPLE_MODELS.map((sample) => (
-              <button
-                key={sample.filename}
-                type="button"
-                onClick={() => handleSampleLoad(sample)}
-                disabled={isUploading}
-                className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#181C24] hover:bg-[#222733] text-zinc-200 border border-white/[0.08] transition-colors disabled:opacity-50"
-              >
-                {sample.label}
-              </button>
-            ))}
+          <div className="space-y-1.5 pt-0.5">
+            <span className="block text-[11px] text-zinc-500">Sample models</span>
+            <div className="flex flex-wrap gap-1.5">
+              {SAMPLE_MODELS.map((sample) => (
+                <button
+                  key={sample.filename}
+                  type="button"
+                  onClick={() => handleSampleLoad(sample)}
+                  disabled={isUploading}
+                  className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#181C24] hover:bg-[#222733] text-zinc-200 border border-white/[0.08] transition-colors disabled:opacity-50"
+                >
+                  {sample.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {error && <p className="text-xs text-red-400">{error}</p>}

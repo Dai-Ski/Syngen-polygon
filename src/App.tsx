@@ -44,6 +44,7 @@ export default function App() {
       setIsRunning(msg.running);
     }
     if (msg.type === "image_generated") {
+      setImageCount(msg.count);
       setGalleryRefresh((prev) => prev + 1);
     }
   }, []);
