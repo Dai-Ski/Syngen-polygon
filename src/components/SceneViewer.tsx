@@ -31,6 +31,22 @@ export interface SceneViewerProps {
   onModelError?: (error: string | null) => void;
 }
 
+function disposeObject(root: THREE.Object3D) {
+  root.traverse((child) => {
+    if (child instanceof THREE.Mesh) {
+      child.geometry?.dispose();
+      const materials = Array.isArray(child.material)
+        ? child.material
+        : [child.material];
+      for (const mat of materials) {
+        if (mat) {
+          mat.dispose();
+        }
+      }
+    }
+  });
+}
+
 export default function SceneViewer({
   modelUrl,
   fileName,
