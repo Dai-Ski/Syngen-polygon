@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { Canvas, useThree } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls, Environment, Grid } from "@react-three/drei";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -27,6 +27,8 @@ export interface SceneViewerProps {
   randomize?: number;
   wireframe?: boolean;
   autoCenter?: boolean;
+  backgroundMode?: "dark" | "studio";
+  fitTrigger?: number;
   onModelStats?: (stats: ModelStats | null) => void;
   onModelError?: (error: string | null) => void;
 }
@@ -155,7 +157,9 @@ interface LoadedModelProps {
   scale: number;
   wireframe: boolean;
   autoCenter: boolean;
+  fitTrigger: number;
   controlsRef: React.RefObject<OrbitControlsImpl | null>;
+  onBoundsChange?: (maxDim: number) => void;
   onModelStats?: (stats: ModelStats | null) => void;
   onModelError?: (error: string | null) => void;
 }
@@ -168,12 +172,76 @@ function LoadedModel({
   scale,
   wireframe,
   autoCenter,
+  fitTrigger,
   controlsRef,
+  onBoundsChange,
   onModelStats,
   onModelError,
 }: LoadedModelProps) {
   const { camera } = useThree();
   const [rawObject, setRawObject] = useState<THREE.Object3D | null>(null);
+  const desiredCameraPos = useRef<THREE.Vector3 | null>(null);
+  const desiredTarget = useRef<THREE.Vector3 | null>(null);
+
+  const frameObject = (obj: THREE.Object3D, immediate: boolean) => {
+    const box = new THREE.Box3().setFromObject(obj);
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    box.getSize(size);
+    box.getCenter(center);
+
+    const maxDim = Math.max(size.x, size.y, size.z, 0.001);
+    onBoundsChange?.(maxDim);
+
+    const dist = maxDim * 2.1;
+    const targetY = autoCenter ? size.y * 0.5 : center.y;
+    const target = new THREE.Vector3(
+      autoCenter ? 0 : center.x,
+      targetY,
+      autoCenter ? 0 : center.z
+    );
+    const nextPos = new THREE.Vector3(
+      target.x + dist * 0.72,
+      target.y + dist * 0.48,
+      target.z + dist * 0.92
+    );
+
+    camera.near = Math.max(maxDim / 500, 0.0005);
+    camera.far = Math.max(maxDim * 200, 500);
+    camera.updateProjectionMatrix();
+
+    if (immediate) {
+      desiredCameraPos.current = null;
+      desiredTarget.current = null;
+      camera.position.copy(nextPos);
+      if (controlsRef.current) {
+        controlsRef.current.target.copy(target);
+        controlsRef.current.update();
+      }
+    } else {
+      desiredCameraPos.current = nextPos;
+      desiredTarget.current = target;
+    }
+  };
+
+  useFrame((_, delta) => {
+    if (!desiredCameraPos.current || !desiredTarget.current) return;
+    const alpha = 1 - Math.exp(-delta * 10);
+    camera.position.lerp(desiredCameraPos.current, alpha);
+    if (controlsRef.current) {
+      controlsRef.current.target.lerp(desiredTarget.current, alpha);
+      controlsRef.current.update();
+    }
+    if (camera.position.distanceTo(desiredCameraPos.current) < 0.001) {
+      camera.position.copy(desiredCameraPos.current);
+      if (controlsRef.current) {
+        controlsRef.current.target.copy(desiredTarget.current);
+        controlsRef.current.update();
+      }
+      desiredCameraPos.current = null;
+      desiredTarget.current = null;
+    }
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -196,36 +264,7 @@ function LoadedModel({
         });
         setRawObject(obj);
         onModelStats?.(computeStats(obj));
-
-        // Auto-frame camera so tiny or huge models are immediately visible
-        const box = new THREE.Box3().setFromObject(obj);
-        const size = new THREE.Vector3();
-        const center = new THREE.Vector3();
-        box.getSize(size);
-        box.getCenter(center);
-
-        const maxDim = Math.max(size.x, size.y, size.z, 0.5);
-        const dist = maxDim * 1.9;
-        const targetY = autoCenter ? size.y * 0.5 : center.y;
-        const target = new THREE.Vector3(
-          autoCenter ? 0 : center.x,
-          targetY,
-          autoCenter ? 0 : center.z
-        );
-
-        camera.position.set(
-          target.x + dist * 0.7,
-          target.y + dist * 0.5,
-          target.z + dist * 0.9
-        );
-        camera.near = Math.max(maxDim / 1000, 0.01);
-        camera.far = Math.max(maxDim * 100, 1000);
-        camera.updateProjectionMatrix();
-
-        if (controlsRef.current) {
-          controlsRef.current.target.copy(target);
-          controlsRef.current.update();
-        }
+        frameObject(obj, true);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -243,6 +282,12 @@ function LoadedModel({
       }
     };
   }, [modelUrl, fileName]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (rawObject && fitTrigger > 0) {
+      frameObject(rawObject, false);
+    }
+  }, [fitTrigger]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (rawObject) {
@@ -273,10 +318,15 @@ export default function SceneViewer({
   randomize = 0,
   wireframe = false,
   autoCenter = true,
+  backgroundMode = "dark",
+  fitTrigger = 0,
   onModelStats,
   onModelError,
 }: SceneViewerProps) {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
+  const [boundsMaxDim, setBoundsMaxDim] = useState(1);
+  const [localFit, setLocalFit] = useState(0);
+  const isStudio = backgroundMode === "studio";
 
   const transform = useMemo(() => {
     if (randomize === 0) {
@@ -296,7 +346,12 @@ export default function SceneViewer({
   }, [randomize]);
 
   return (
-    <div className="relative w-full h-full bg-gray-900 rounded-lg overflow-hidden border border-gray-800">
+    <div
+      className="relative w-full h-full bg-[#0B0D10] overflow-hidden touch-none overscroll-none"
+      onDoubleClick={() => {
+        if (modelUrl) setLocalFit((n) => n + 1);
+      }}
+    >
       <Canvas
         shadows
         gl={{ preserveDrawingBuffer: true, antialias: true }}
@@ -306,8 +361,8 @@ export default function SceneViewer({
         }}
         style={{ width: "100%", height: "100%" }}
       >
-        <color attach="background" args={["#0f172a"]} />
-        <ambientLight intensity={0.7} />
+        <color attach="background" args={[isStudio ? "#f4f4f5" : "#0b0d10"]} />
+        <ambientLight intensity={0.75} />
         <directionalLight
           position={[5, 8, 5]}
           intensity={transform.lightIntensity}
@@ -323,7 +378,9 @@ export default function SceneViewer({
             scale={transform.scale}
             wireframe={wireframe}
             autoCenter={autoCenter}
+            fitTrigger={fitTrigger + localFit}
             controlsRef={controlsRef}
+            onBoundsChange={setBoundsMaxDim}
             onModelStats={onModelStats}
             onModelError={onModelError}
           />
@@ -331,24 +388,46 @@ export default function SceneViewer({
 
         <Grid
           infiniteGrid
-          fadeDistance={30}
-          cellColor="#334155"
-          sectionColor="#475569"
+          fadeDistance={Math.max(boundsMaxDim * 25, 30)}
+          cellColor={isStudio ? "#d4d4d8" : "#1f242d"}
+          sectionColor={isStudio ? "#a1a1aa" : "#2e3542"}
         />
-        <OrbitControls ref={controlsRef} makeDefault />
+        <OrbitControls
+          ref={controlsRef}
+          makeDefault
+          enableDamping
+          dampingFactor={0.075}
+          zoomToCursor
+          zoomSpeed={1.25}
+          rotateSpeed={0.85}
+          panSpeed={0.9}
+          minDistance={boundsMaxDim * 0.25}
+          maxDistance={Math.max(boundsMaxDim * 25, 20)}
+        />
         <Environment preset="studio" />
       </Canvas>
 
       {!modelUrl && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-          <div className="px-5 py-3 rounded-lg bg-gray-950/80 border border-gray-800 text-center">
-            <p className="text-sm font-medium text-gray-300">
+          <div className="px-6 py-4 rounded-xl bg-[#111419]/90 backdrop-blur-md border border-white/10 text-center max-w-xs">
+            <div className="w-9 h-9 mx-auto mb-3 rounded-lg bg-white/[0.04] border border-white/10 flex items-center justify-center text-zinc-400">
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={1.5} viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M21 7.5l-9-5.25L3 7.5m18 0l-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9" />
+              </svg>
+            </div>
+            <p className="text-sm font-medium text-zinc-200">
               No 3D model loaded
             </p>
-            <p className="text-xs text-gray-500 mt-1">
-              Upload a GLB, GLTF, OBJ, FBX, STL, or PLY file to inspect it in 3D
+            <p className="text-xs text-zinc-500 mt-1 leading-relaxed">
+              Upload a mesh or pick a sample asset to inspect geometry and test pose randomization.
             </p>
           </div>
+        </div>
+      )}
+
+      {modelUrl && (
+        <div className="absolute bottom-3 left-3 pointer-events-none px-2.5 py-1 rounded-md bg-black/45 backdrop-blur-md border border-white/10 text-[11px] text-zinc-400">
+          Drag to orbit · Scroll to zoom at cursor · Double-click to fit
         </div>
       )}
     </div>
