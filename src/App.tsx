@@ -3,11 +3,21 @@ import UploadSection from "./components/UploadSection";
 import WorkflowControls from "./components/WorkflowControls";
 import LogsPanel from "./components/LogsPanel";
 import ImageGallery from "./components/ImageGallery";
+import SceneViewer, { type ModelStats } from "./components/SceneViewer";
 import { ApiClient, createWebSocket } from "./api/client";
 import type { WSMessage, UploadResponse } from "./types";
 
+type RightTab = "preview" | "gallery";
+
 export default function App() {
   const [uploadedFile, setUploadedFile] = useState<UploadResponse | null>(null);
+  const [modelPreviewUrl, setModelPreviewUrl] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<RightTab>("preview");
+  const [randomizeTick, setRandomizeTick] = useState(0);
+  const [wireframe, setWireframe] = useState(false);
+  const [autoCenter, setAutoCenter] = useState(true);
+  const [modelStats, setModelStats] = useState<ModelStats | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [isRunning, setIsRunning] = useState(false);
   const [imageCount, setImageCount] = useState(0);
   const [logs, setLogs] = useState<WSMessage[]>([]);
