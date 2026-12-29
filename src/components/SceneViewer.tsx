@@ -47,6 +47,34 @@ function disposeObject(root: THREE.Object3D) {
   });
 }
 
+function computeStats(root: THREE.Object3D): ModelStats {
+  const box = new THREE.Box3().setFromObject(root);
+  const size = new THREE.Vector3();
+  box.getSize(size);
+
+  let triangles = 0;
+  let meshes = 0;
+  root.traverse((child) => {
+    if (child instanceof THREE.Mesh) {
+      meshes += 1;
+      const geom = child.geometry;
+      if (geom) {
+        if (geom.index) {
+          triangles += Math.floor(geom.index.count / 3);
+        } else if (geom.attributes.position) {
+          triangles += Math.floor(geom.attributes.position.count / 3);
+        }
+      }
+    }
+  });
+
+  return {
+    dimensions: [size.x, size.y, size.z],
+    triangles,
+    meshes,
+  };
+}
+
 export default function SceneViewer({
   modelUrl,
   fileName,
