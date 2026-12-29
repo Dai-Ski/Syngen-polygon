@@ -226,6 +226,21 @@ export default function UploadSection({
             </p>
           </div>
 
+          <div className="mt-2.5 flex items-center gap-2">
+            <span className="text-xs text-gray-500">Try sample:</span>
+            {SAMPLE_MODELS.map((sample) => (
+              <button
+                key={sample.filename}
+                type="button"
+                onClick={() => handleSampleLoad(sample)}
+                disabled={isUploading}
+                className="px-2.5 py-1 rounded-md text-xs font-medium bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-700 transition-colors disabled:opacity-50"
+              >
+                {sample.label}
+              </button>
+            ))}
+          </div>
+
           {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
         </>
       )}
