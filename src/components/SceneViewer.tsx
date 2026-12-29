@@ -147,6 +147,111 @@ async function loadModelByExtension(
   throw new Error(`Unsupported 3D preview format: ${ext}`);
 }
 
+interface LoadedModelProps {
+  modelUrl: string;
+  fileName: string;
+  position: [number, number, number];
+  rotation: [number, number, number];
+  scale: number;
+  wireframe: boolean;
+  autoCenter: boolean;
+  controlsRef: React.RefObject<OrbitControlsImpl | null>;
+  onModelStats?: (stats: ModelStats | null) => void;
+  onModelError?: (error: string | null) => void;
+}
+
+function LoadedModel({
+  modelUrl,
+  fileName,
+  position,
+  rotation,
+  scale,
+  autoCenter,
+  controlsRef,
+  onModelStats,
+  onModelError,
+}: LoadedModelProps) {
+  const { camera } = useThree();
+  const [rawObject, setRawObject] = useState<THREE.Object3D | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    let loaded: THREE.Object3D | null = null;
+
+    onModelError?.(null);
+
+    loadModelByExtension(modelUrl, fileName)
+      .then((obj) => {
+        if (cancelled) {
+          disposeObject(obj);
+          return;
+        }
+        loaded = obj;
+        obj.traverse((child) => {
+          if (child instanceof THREE.Mesh) {
+            child.castShadow = true;
+            child.receiveShadow = true;
+          }
+        });
+        setRawObject(obj);
+        onModelStats?.(computeStats(obj));
+
+        // Auto-frame camera so tiny or huge models are immediately visible
+        const box = new THREE.Box3().setFromObject(obj);
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
+
+        const maxDim = Math.max(size.x, size.y, size.z, 0.5);
+        const dist = maxDim * 1.9;
+        const targetY = autoCenter ? size.y * 0.5 : center.y;
+        const target = new THREE.Vector3(
+          autoCenter ? 0 : center.x,
+          targetY,
+          autoCenter ? 0 : center.z
+        );
+
+        camera.position.set(
+          target.x + dist * 0.7,
+          target.y + dist * 0.5,
+          target.z + dist * 0.9
+        );
+        camera.near = Math.max(maxDim / 1000, 0.01);
+        camera.far = Math.max(maxDim * 100, 1000);
+        camera.updateProjectionMatrix();
+
+        if (controlsRef.current) {
+          controlsRef.current.target.copy(target);
+          controlsRef.current.update();
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const msg =
+          err instanceof Error ? err.message : "Failed to load 3D model";
+        onModelError?.(msg);
+        onModelStats?.(null);
+        setRawObject(null);
+      });
+
+    return () => {
+      cancelled = true;
+      if (loaded) {
+        disposeObject(loaded);
+      }
+    };
+  }, [modelUrl, fileName]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!rawObject) return null;
+
+  return (
+    <group position={position} rotation={rotation} scale={scale}>
+      <primitive object={rawObject} />
+    </group>
+  );
+}
+
 export default function SceneViewer({
   modelUrl,
   fileName,
