@@ -7,7 +7,7 @@ const SUPPORTED_EXTENSIONS = [".glb", ".gltf", ".obj", ".fbx", ".stl", ".ply"];
 const api = new ApiClient();
 
 export interface UploadSectionProps {
-  onUploadComplete: (info: UploadResponse, localUrl?: string) => void;
+  onUploadComplete: (info: UploadResponse, localUrl: string) => void;
   onModelRemove?: () => void;
 }
 
@@ -33,8 +33,9 @@ export default function UploadSection({
 
       try {
         const response = await api.uploadFile(file);
+        const localUrl = URL.createObjectURL(file);
         setUploadedFilename(response.filename);
-        onUploadComplete(response);
+        onUploadComplete(response, localUrl);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Upload failed");
       } finally {
