@@ -110,8 +110,21 @@ export default function App() {
     };
   }, [modelPreviewUrl]);
 
-  const handleUploadComplete = (info: UploadResponse) => {
+  const handleUploadComplete = (info: UploadResponse, localUrl: string) => {
     setUploadedFile(info);
+    setModelPreviewUrl(localUrl);
+    setRandomizeTick(0);
+    setModelStats(null);
+    setPreviewError(null);
+    setActiveTab("preview");
+  };
+
+  const handleModelRemove = () => {
+    setUploadedFile(null);
+    setModelPreviewUrl(null);
+    setModelStats(null);
+    setPreviewError(null);
+    setRandomizeTick(0);
   };
 
   const handleStart = async () => {
@@ -133,7 +146,10 @@ export default function App() {
       <div className="flex flex-col w-80 border-r border-gray-800 p-6 overflow-y-auto">
         <h1 className="text-xl font-bold mb-6">SynGen Polygon</h1>
 
-        <UploadSection onUploadComplete={handleUploadComplete} />
+        <UploadSection
+          onUploadComplete={handleUploadComplete}
+          onModelRemove={handleModelRemove}
+        />
 
         <WorkflowControls
           modelUploaded={uploadedFile !== null}
